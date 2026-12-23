@@ -3,4 +3,5 @@ from graph.nodes.grade_documents import grade_documents
 from graph.nodes.retrieve import retrieve
 from graph.nodes.web_search import web_search
 
+# put all of the nodes into __all__ so these nodes can be referenced outside packages
 __all__ = ["generate", "grade_documents", "retrieve", "web_search"]

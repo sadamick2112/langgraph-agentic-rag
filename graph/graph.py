@@ -1,16 +1,22 @@
 from dotenv import load_dotenv
+
+# standard LangGraph END node
 from langgraph.graph import END, StateGraph
 
 from graph.chains.answer_grader import answer_grader
 from graph.chains.hallucination_grader import hallucination_grader
 from graph.chains.router import RouteQuery, question_router
+
+# Node names
 from graph.consts import GENERATE, GRADE_DOCUMENTS, RETRIEVE, WEBSEARCH
+# Nodes
 from graph.nodes import generate, grade_documents, retrieve, web_search
 from graph.state import GraphState
 
 load_dotenv()
 
 
+# Conditional Edge logic for whether to go to "websearch" node or "generate" node
 def decide_to_generate(state):
     print("---ASSESS GRADED DOCUMENTS---")
 
@@ -23,7 +29,7 @@ def decide_to_generate(state):
         print("---DECISION: GENERATE---")
         return GENERATE
 
-
+# Conditional Edge logic for checking for hallucinations (is answer grounded by documents)
 def grade_generation_grounded_in_documents_and_question(state: GraphState) -> str:
     print("---CHECK HALLUCINATIONS---")
     question = state["question"]
@@ -40,6 +46,8 @@ def grade_generation_grounded_in_documents_and_question(state: GraphState) -> st
         score = answer_grader.invoke({"question": question, "generation": generation})
         if answer_grade := score.binary_score:
             print("---DECISION: GENERATION ADDRESSES QUESTION---")
+            # NOTE: purposely returning "useful" string instead of Boolean to demonstrate
+            #       mappings later
             return "useful"
         else:
             print("---DECISION: GENERATION DOES NOT ADDRESS QUESTION---")
@@ -49,6 +57,7 @@ def grade_generation_grounded_in_documents_and_question(state: GraphState) -> st
         return "not supported"
 
 
+# conditional logic for Router chain
 def route_question(state: GraphState) -> str:
     print("---ROUTE QUESTION---")
     question = state["question"]
@@ -61,13 +70,17 @@ def route_question(state: GraphState) -> str:
         return RETRIEVE
 
 
+# Create the LangGraph graph
 workflow = StateGraph(GraphState)
 
+# add the nodes by name
 workflow.add_node(RETRIEVE, retrieve)
 workflow.add_node(GRADE_DOCUMENTS, grade_documents)
 workflow.add_node(GENERATE, generate)
 workflow.add_node(WEBSEARCH, web_search)
 
+# NOTE: we original started at the retrieve node but we are using a router chain
+#       at the beginning with a path map
 workflow.set_conditional_entry_point(
     route_question,
     {
@@ -79,6 +92,7 @@ workflow.add_edge(RETRIEVE, GRADE_DOCUMENTS)
 workflow.add_conditional_edges(
     GRADE_DOCUMENTS,
     decide_to_generate,
+    # Path map dictionary - added simply to show there is this option (don't actually need this when the names are the same)
     {
         WEBSEARCH: WEBSEARCH,
         GENERATE: GENERATE,
@@ -87,11 +101,12 @@ workflow.add_conditional_edges(
 
 workflow.add_conditional_edges(
     GENERATE,
+    # Hallucination checker conditional logic which takes mappings (strings)
     grade_generation_grounded_in_documents_and_question,
     {
-        "not supported": GENERATE,
-        "useful": END,
-        "not useful": WEBSEARCH,
+        "not supported": GENERATE, # answer not grounded so re-generate
+        "useful": END,             # answer was good enough
+        "not useful": WEBSEARCH,   # need to perform a web search
     },
 )
 workflow.add_edge(WEBSEARCH, GENERATE)
